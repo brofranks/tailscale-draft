@@ -1,0 +1,37 @@
+name: Windows subnet comparison
+
+on:
+  push:
+    branches: [rehearsal/v1.106.4-windows-subnet]
+
+permissions:
+  contents: read
+
+jobs:
+  subnet:
+    name: TestSubnetRoutes (${{ matrix.pin }})
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pin: v1.106.3-headwire.1
+            repository: brofranks/tailscale
+            ref: 769fb0162905e6cf82eac8dc55ee4ad18e47bd44
+          - pin: v1.106.4-headwire.1
+            repository: brofranks/tailscale-draft
+            ref: f81340f6dee14eb4444805ada7a24c521faf3d8f
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Run Windows service-mode subnet test
+        shell: bash
+        env:
+          NOPWSHDEBUG: 'true'
+        run: |
+          ./tool/go test -v -count=1 -timeout=15m -run '^TestSubnetRoutes$' \
+            ./tstest/integration -args -run-windows-service-tests
