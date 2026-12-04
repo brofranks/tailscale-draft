@@ -1,0 +1,78 @@
+name: Measure Windows shard 1
+on:
+  push:
+    branches: [rehearsal/windows-margin-measure]
+permissions:
+  contents: read
+env:
+  GOMODCACHE: ${{ github.workspace }}/gomodcache
+  CMD_GO_USE_GIT_HASH: 'true'
+jobs:
+  shard:
+    name: ${{ matrix.mode }} ${{ matrix.sample }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [exact-warm, probe-warm, probe-cold]
+        sample: [1, 2]
+        include:
+          - mode: exact-warm
+            sample: 3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: c6889979a9123d32b214ab1dfbe367bb39cdb9f0
+          path: src
+          persist-credentials: false
+      - uses: ./src/.github/actions/go-cache
+        with:
+          checkout-path: src
+          cache-dir: ${{ github.workspace }}/cigocacher
+          cigocached-url: ''
+          cigocached-host: ''
+      - name: Time and trace the harness install
+        if: matrix.mode != 'exact-warm'
+        working-directory: src
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('tstest/integration/integration.go')
+          s = p.read_text()
+          marker = '\terrOut, err := cmd.CombinedOutput()'
+          assert s.count(marker) == 1
+          s = s.replace(marker, '''\tcmd.Args = append(cmd.Args[:1], append([]string{"-x"}, cmd.Args[1:]...)...)
+          \tstart := time.Now()
+          \terrOut, err := cmd.CombinedOutput()
+          \telapsed := time.Since(start)
+          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "inner-install.log"), errOut, 0600); fileErr != nil { return fileErr }
+          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "inner-time.txt"), []byte(fmt.Sprintf("seconds=%.3f args=%v go=%s GOBIN=%s", elapsed.Seconds(), cmd.Args, goBin, outDir)), 0600); fileErr != nil { return fileErr }''')
+          p.write_text(s)
+          PY
+      - name: Prebuild
+        if: matrix.mode != 'probe-cold'
+        working-directory: src
+        shell: bash
+        run: ./tool/go install ./cmd/tailscale ./cmd/tailscaled
+      - name: Run shard with uncensored package durations
+        working-directory: src
+        shell: bash
+        env:
+          NOPWSHDEBUG: 'true'
+          TS_TESTWRAPPER_RESULTS_SUMMARY: '1'
+          TS_TESTWRAPPER_RESULTS_PKG: tailscale.com/tstest/integration
+          TS_TESTWRAPPER_RESULTS_JSON: ${{ github.workspace }}/windows-integration-results.json
+        run: ./tool/go run ./cmd/testwrapper sharded:1/2 -count=1 -timeout=20m
+      - name: Report harness build
+        if: always() && matrix.mode != 'exact-warm'
+        shell: pwsh
+        run: |
+          Get-Content "$env:RUNNER_TEMP/inner-time.txt"
+          $lines = Get-Content "$env:RUNNER_TEMP/inner-install.log"
+          foreach ($tool in "compile", "link") {
+            $count = @($lines | Where-Object { $_ -match ("(?i)[/\\]" + $tool + "\.exe\x22?\s") }).Count
+            Write-Output "$tool tool invocations=$count"
+          }
+          $lines | Where-Object { $_ -match 'tailscale(d)?\.exe' } | Select-Object -Last 6
