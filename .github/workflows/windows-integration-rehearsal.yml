@@ -22,4 +22,4 @@ jobs:
           NOPWSHDEBUG: 'true'
           TS_TESTWRAPPER_RESULTS_SUMMARY: '1'
           TS_TESTWRAPPER_RESULTS_PKG: tailscale.com/tstest/integration
-        run: ./tool/go run ./cmd/testwrapper -count=1 -timeout=20m ./tstest/integration
+        run: ./tool/go run ./cmd/testwrapper ./tstest/integration -count=1 -timeout=20m
