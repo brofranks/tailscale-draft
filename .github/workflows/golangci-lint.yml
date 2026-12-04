@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - main
+      - rehearsal/v1.106.4-headwire.1-lint
     paths:
       - ".github/workflows/golangci-lint.yml"
       - "**.go"
