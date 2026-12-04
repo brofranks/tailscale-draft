@@ -43,7 +43,7 @@ jobs:
           s = p.read_text()
           marker = '\terrOut, err := cmd.CombinedOutput()'
           assert s.count(marker) == 1
-          s = s.replace(marker, '''\tcmd.Args = append(cmd.Args[:1], append([]string{"-x"}, cmd.Args[1:]...)...)
+          s = s.replace(marker, '''\tcmd.Args = append(cmd.Args[:2:2], append([]string{"-x"}, cmd.Args[2:]...)...)
           \tstart := time.Now()
           \terrOut, err := cmd.CombinedOutput()
           \telapsed := time.Since(start)
