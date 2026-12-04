@@ -1,0 +1,25 @@
+name: Windows integration with a longer deadline
+
+on:
+  push:
+    branches: [rehearsal/v1.106.4-windows-integration]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: f81340f6dee14eb4444805ada7a24c521faf3d8f
+          persist-credentials: false
+      - name: Run the integration package with a 20-minute test deadline
+        shell: bash
+        env:
+          NOPWSHDEBUG: 'true'
+          TS_TESTWRAPPER_RESULTS_SUMMARY: '1'
+          TS_TESTWRAPPER_RESULTS_PKG: tailscale.com/tstest/integration
+        run: ./tool/go run ./cmd/testwrapper -count=1 -timeout=20m ./tstest/integration
