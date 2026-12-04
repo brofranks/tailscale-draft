@@ -1,7 +1,7 @@
-name: Measure Windows shard 1
+name: Trace cold Windows installs
 on:
   push:
-    branches: [rehearsal/windows-margin-measure]
+    branches: [rehearsal/windows-cold-install]
 permissions:
   contents: read
 env:
@@ -15,11 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [exact-warm, probe-warm, probe-cold]
+        mode: [probe-cold]
         sample: [1, 2]
-        include:
-          - mode: exact-warm
-            sample: 3
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -47,8 +44,8 @@ jobs:
           \tstart := time.Now()
           \terrOut, err := cmd.CombinedOutput()
           \telapsed := time.Since(start)
-          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "inner-install.log"), errOut, 0600); fileErr != nil { return fileErr }
-          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "inner-time.txt"), []byte(fmt.Sprintf("seconds=%.3f args=%v go=%s GOBIN=%s", elapsed.Seconds(), cmd.Args, goBin, outDir)), 0600); fileErr != nil { return fileErr }''')
+          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), fmt.Sprintf("inner-install-%d.log", os.Getpid())), errOut, 0600); fileErr != nil { return fileErr }
+          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), fmt.Sprintf("inner-time-%d.txt", os.Getpid())), []byte(fmt.Sprintf("seconds=%.3f args=%v go=%s GOBIN=%s", elapsed.Seconds(), cmd.Args, goBin, outDir)), 0600); fileErr != nil { return fileErr }''')
           p.write_text(s)
           PY
       - name: Prebuild
@@ -69,10 +66,13 @@ jobs:
         if: always() && matrix.mode != 'exact-warm'
         shell: pwsh
         run: |
-          Get-Content "$env:RUNNER_TEMP/inner-time.txt"
-          $lines = Get-Content "$env:RUNNER_TEMP/inner-install.log"
-          foreach ($tool in "compile", "link") {
-            $count = @($lines | Where-Object { $_ -match ("(?i)[/\\]" + $tool + "\.exe\x22?\s") }).Count
-            Write-Output "$tool tool invocations=$count"
+          foreach ($time in (Get-ChildItem "$env:RUNNER_TEMP/inner-time-*.txt" | Sort-Object CreationTimeUtc)) {
+            Get-Content $time.FullName
+            $trace = $time.FullName.Replace('inner-time-', 'inner-install-').Replace('.txt', '.log')
+            $lines = Get-Content $trace
+            foreach ($tool in 'compile', 'link') {
+              $count = @($lines | Where-Object { $_ -match ("(?i)[/\\]" + $tool + "\.exe\x22?\s") }).Count
+              Write-Output "$tool tool invocations=$count"
+            }
+            $lines | Where-Object { $_ -match 'tailscale(d)?\.exe' } | Select-Object -Last 2
           }
-          $lines | Where-Object { $_ -match 'tailscale(d)?\.exe' } | Select-Object -Last 6
