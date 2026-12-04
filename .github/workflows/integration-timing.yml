@@ -1,0 +1,30 @@
+name: Windows integration timing
+on:
+  push:
+    branches: [rehearsal/ci-windows-timing-1064]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repository: brofranks/tailscale
+            ref: 769fb0162905e6cf82eac8dc55ee4ad18e47bd44
+          - repository: brofranks/tailscale-draft
+            ref: c6889979a9123d32b214ab1dfbe367bb39cdb9f0
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - shell: bash
+        env:
+          NOPWSHDEBUG: 'true'
+        run: |
+          ./tool/go test -json -count=1 -timeout=20m ./tstest/integration | tee "$RUNNER_TEMP/tests.jsonl" > /dev/null
+          jq -Rr 'fromjson? | select(.Action == "pass" or .Action == "fail" or .Action == "skip") | [(.Test // .Package), .Action, .Elapsed] | @tsv' "$RUNNER_TEMP/tests.jsonl"
