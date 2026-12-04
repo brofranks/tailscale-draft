@@ -9,7 +9,7 @@ on:
   # Runs on main populate the Go build cache that pull requests restore.
   push:
     branches:
-      - main
+      - rehearsal/upstream-1064-lint
     paths:
       - ".github/workflows/golangci-lint.yml"
       - "**.go"
@@ -32,6 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 495fc46e0376ace00c2c941cafd9d43a7be01e73
+          persist-credentials: false
 
       # setup-go's own cache is disabled because its key collides with the
       # one used by the CodeQL workflow, whose saved build cache lacks the
