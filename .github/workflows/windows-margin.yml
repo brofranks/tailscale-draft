@@ -1,78 +1,105 @@
-name: Measure Windows shard 1
+name: Repeat final Windows shard
+
+env:
+  # GOMODCACHE is the same definition on all OSes. Within the workspace, we use
+  # toplevel directories "src" (for the checked out source code), and "gomodcache"
+  # and other caches as siblings to follow.
+  GOMODCACHE: ${{ github.workspace }}/gomodcache
+  CMD_GO_USE_GIT_HASH: "true"
+
 on:
   push:
     branches: [rehearsal/windows-margin-measure]
-permissions:
-  contents: read
-env:
-  GOMODCACHE: ${{ github.workspace }}/gomodcache
-  CMD_GO_USE_GIT_HASH: 'true'
 jobs:
-  shard:
-    name: ${{ matrix.mode }} ${{ matrix.sample }}
-    runs-on: windows-2022
+  windows:
+    permissions:
+      id-token: write # This is required for requesting the GitHub action identity JWT that can auth to cigocached
+      contents: read # This is required for actions/checkout
+    # ci-windows-github-1 is a 2022 GitHub-managed runner in our org with 8 cores
+    # and 32 GB of RAM. It is connected to a private Azure VNet that hosts cigocached.
+    # https://github.com/organizations/tailscale/settings/actions/github-hosted-runners/5
+    runs-on: ${{ github.repository == 'tailscale/tailscale' && 'ci-windows-github-1' || 'windows-2022' }}
     timeout-minutes: 60
+    name: Windows shard 1 repeat ${{ matrix.rep }}
     strategy:
-      fail-fast: false
+      fail-fast: false # don't abort the entire matrix if one element fails
       matrix:
-        mode: [exact-warm, probe-warm, probe-cold]
-        sample: [1, 2]
         include:
-          - mode: exact-warm
-            sample: 3
+          - key: "win-shard-1-2-r1"
+            shard: "1/2"
+            rep: 1
+          - key: "win-shard-1-2-r2"
+            shard: "1/2"
+            rep: 2
+          - key: "win-shard-1-2-r3"
+            shard: "1/2"
+            rep: 3
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: c6889979a9123d32b214ab1dfbe367bb39cdb9f0
-          path: src
-          persist-credentials: false
-      - uses: ./src/.github/actions/go-cache
-        with:
-          checkout-path: src
-          cache-dir: ${{ github.workspace }}/cigocacher
-          cigocached-url: ''
-          cigocached-host: ''
-      - name: Time and trace the harness install
-        if: matrix.mode != 'exact-warm'
-        working-directory: src
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path('tstest/integration/integration.go')
-          s = p.read_text()
-          marker = '\terrOut, err := cmd.CombinedOutput()'
-          assert s.count(marker) == 1
-          s = s.replace(marker, '''\tcmd.Args = append(cmd.Args[:2:2], append([]string{"-x"}, cmd.Args[2:]...)...)
-          \tstart := time.Now()
-          \terrOut, err := cmd.CombinedOutput()
-          \telapsed := time.Since(start)
-          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "inner-install.log"), errOut, 0600); fileErr != nil { return fileErr }
-          \tif fileErr := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "inner-time.txt"), []byte(fmt.Sprintf("seconds=%.3f args=%v go=%s GOBIN=%s", elapsed.Seconds(), cmd.Args, goBin, outDir)), 0600); fileErr != nil { return fileErr }''')
-          p.write_text(s)
-          PY
-      - name: Prebuild
-        if: matrix.mode != 'probe-cold'
-        working-directory: src
-        shell: bash
-        run: ./tool/go install ./cmd/tailscale ./cmd/tailscaled
-      - name: Run shard with uncensored package durations
-        working-directory: src
-        shell: bash
-        env:
-          NOPWSHDEBUG: 'true'
-          TS_TESTWRAPPER_RESULTS_SUMMARY: '1'
-          TS_TESTWRAPPER_RESULTS_PKG: tailscale.com/tstest/integration
-          TS_TESTWRAPPER_RESULTS_JSON: ${{ github.workspace }}/windows-integration-results.json
-        run: ./tool/go run ./cmd/testwrapper sharded:1/2 -count=1 -timeout=20m
-      - name: Report harness build
-        if: always() && matrix.mode != 'exact-warm'
-        shell: pwsh
-        run: |
-          Get-Content "$env:RUNNER_TEMP/inner-time.txt"
-          $lines = Get-Content "$env:RUNNER_TEMP/inner-install.log"
-          foreach ($tool in "compile", "link") {
-            $count = @($lines | Where-Object { $_ -match ("(?i)[/\\]" + $tool + "\.exe\x22?\s") }).Count
-            Write-Output "$tool tool invocations=$count"
-          }
-          $lines | Where-Object { $_ -match 'tailscale(d)?\.exe' } | Select-Object -Last 6
+    - name: checkout
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      with:
+        path: ${{ github.workspace }}/src
+        ref: 39efdf15b9299ea55527ed3084b98d806efaace2
+
+    # This must run before anything uses ./tool/go, as it also provides the Go toolchain.
+    - name: Mount gomodfs
+      if: github.repository == 'tailscale/tailscale'
+      id: gomodfs
+      uses: ./src/.github/actions/gomodfs-mount
+      with:
+        store-url: ${{ vars.GOMODFS_AZURE_URL }}
+
+    - name: Set up cigocacher
+      id: cigocacher-setup
+      uses: ./src/.github/actions/go-cache
+      with:
+        checkout-path: ${{ github.workspace }}/src
+        cache-dir: ${{ github.workspace }}/cigocacher
+        cigocached-url: ${{ vars.CIGOCACHED_AZURE_URL }}
+        cigocached-host: ${{ vars.CIGOCACHED_AZURE_HOST }}
+
+    - name: test
+      shell: bash
+      if: matrix.key != 'win-bench' # skip on bench builder
+      working-directory: src
+      # -count=1: a cached pass is never retried, so flakes can't be reported.
+      run: >-
+        ./tool/go run ./cmd/testwrapper sharded:${{ matrix.shard }} -count=1
+        ${{ github.repository != 'tailscale/tailscale' && matrix.shard == '1/2' && '-timeout=18m' || '' }}
+      env:
+        NOPWSHDEBUG: "true" # to quiet tool/gocross/gocross-wrapper.ps1 in CI
+        TS_TESTWRAPPER_RESULTS_SUMMARY: "1"
+        TS_TESTWRAPPER_RESULTS_PKG: tailscale.com/tstest/integration
+        TS_TESTWRAPPER_RESULTS_JSON: ${{ github.workspace }}/windows-integration-results.json
+
+    - name: Upload Windows integration results
+      if: always() && matrix.key != 'win-bench'
+      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      with:
+        name: windows-integration-results-${{ matrix.key }}
+        path: ${{ github.workspace }}/windows-integration-results.json
+        if-no-files-found: ignore
+
+    - name: bench all
+      shell: bash
+      if: matrix.key == 'win-bench'
+      working-directory: src
+      run: ./tool/go test -bench=. -benchtime=1x -run='^$' $(for x in $(git grep -l '^func Benchmark' | xargs dirname | sort | uniq); do echo "./$x"; done)
+      env:
+        NOPWSHDEBUG: "true" # to quiet tool/gocross/gocross-wrapper.ps1 in CI
+
+    - name: Print stats
+      shell: pwsh
+      if: steps.cigocacher-setup.outputs.success == 'true'
+      env:
+        GOCACHEPROG: ${{ env.GOCACHEPROG }}
+      run: |
+        Invoke-Expression "$env:GOCACHEPROG --stats" | jq .
+
+    - name: Check gomodfs is still running
+      if: always() && steps.gomodfs.outputs.success == 'true'
+      shell: pwsh
+      env:
+        LOG: ${{ steps.gomodfs.outputs.log }}
+        JOB_STATUS: ${{ job.status }}
+      run: ./src/.github/actions/gomodfs-mount/check.ps1
