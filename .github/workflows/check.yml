@@ -1,7 +1,7 @@
 name: Check patches
 on:
   push:
-    branches: [main]
+    branches: [rehearsal/close-1064-recipe]
   pull_request:
     branches: [main]
 
@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+        ref: fd7f3731b8abfb0229db10312abc9c244be07a8d
           persist-credentials: false
       - name: Check series
         shell: bash
