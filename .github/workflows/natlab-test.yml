@@ -24,6 +24,8 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  push:
+    branches: [rehearsal/close-1064-upstream]
   workflow_dispatch:
   pull_request:
     types: [labeled, synchronize, reopened]
@@ -38,6 +40,7 @@ jobs:
   # to rebuild or re-download the same artifacts on a cold cache.
   prepare:
     if: |
+      github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-natlab-tests'))
@@ -48,6 +51,8 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 495fc46e0376ace00c2c941cafd9d43a7be01e73
 
       # ./tool/go downloads and extracts the tsgo toolchain on a cold runner.
       # go.toolchain.rev names an immutable release, so an exact hit is enough.
@@ -197,6 +202,8 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 495fc46e0376ace00c2c941cafd9d43a7be01e73
 
       # Restore the Go caches before anything invokes ./tool/go.
       - name: Restore tsgo toolchain
