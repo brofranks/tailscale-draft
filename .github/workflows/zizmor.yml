@@ -2,7 +2,7 @@ name: security lint GitHub Actions  with zizmor
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "source/*"]
     paths:
       - ".github/workflows/**"
   pull_request:

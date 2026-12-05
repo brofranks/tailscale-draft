@@ -1,0 +1,12 @@
+name: Push range go-files
+on:
+  push:
+    branches: ["rehearsal/close-1064-path-*"]
+    paths: ["**.go"]
+permissions: {}
+jobs:
+  event:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record push comparison inputs
+        run: jq '{before,after,created,compare,commits:[.commits[] | .id]}' "$GITHUB_EVENT_PATH"
